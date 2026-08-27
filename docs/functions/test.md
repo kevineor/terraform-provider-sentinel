@@ -61,6 +61,13 @@ the path is already computed:
 provider::sentinel::test(data.sentinel_policy_set.this.dir)
 ```
 
+### Policies Terraform generates itself
+
+`dir` is read while Terraform builds the plan, so a policy set written by
+`local_file` is not there yet and the call fails with *cannot read the policy
+directory*. The [provider page](../index.md#policies-generated-by-terraform)
+shows how to defer the call to apply.
+
 ### One run per plan
 
 The function runs the CLI on every evaluation. When several resources gate on the

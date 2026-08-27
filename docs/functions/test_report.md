@@ -104,6 +104,13 @@ The same constraint applies to the policies themselves. Editing them between a
 saved plan and its apply changes the result and fails the apply, which is the
 intended outcome: the plan was approved against different policies.
 
+### Policies Terraform generates itself
+
+`dir` is read while Terraform builds the plan, so a policy set written by
+`local_file` is not there yet and the call fails with *cannot read the policy
+directory*. The [provider page](../index.md#policies-generated-by-terraform)
+shows how to defer the call to apply.
+
 ### How the result is determined
 
 `passed` and `exit_code` come from the CLI exit status. Everything else comes from
