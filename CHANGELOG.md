@@ -1,3 +1,12 @@
+## Unreleased
+
+DOCUMENTATION:
+
+- Document how to use the provider against a policy set Terraform renders itself,
+  `templatefile` into `local_file`: both the functions and the data source read
+  the disk at plan time, so the write has to be ordered ahead of them.
+- **New Example:** `examples/local-templated` runs that pattern end to end.
+
 ## 0.0.1
 
 FEATURES:

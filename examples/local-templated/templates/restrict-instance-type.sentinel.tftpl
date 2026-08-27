@@ -1,0 +1,24 @@
+// Rendered by Terraform from templates/restrict-instance-type.sentinel.tftpl.
+// Allowed types injected at render time: ${join(", ", allowed_types)}
+
+import "tfplan/v2" as tfplan
+
+allowed_types = [
+%{ for type in allowed_types ~}
+	"${type}",
+%{ endfor ~}
+]
+
+instances = filter tfplan.resource_changes as _, rc {
+	rc.type is "aws_instance" and
+		rc.mode is "managed" and
+		(rc.change.actions contains "create" or rc.change.actions contains "update")
+}
+
+violations = filter instances as _, instance {
+	instance.change.after.instance_type not in allowed_types
+}
+
+main = rule {
+	length(violations) is 0
+}

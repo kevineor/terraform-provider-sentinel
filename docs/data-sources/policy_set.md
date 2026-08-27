@@ -157,6 +157,13 @@ module "tfplan-functions" {
 Both forms are read and both land in `modules`, so a `for_each` over the map does
 not care which one the configuration uses. `legacy` tells them apart.
 
+### A policy set Terraform generates itself
+
+`path` is read while Terraform builds the plan, so a `sentinel.hcl` written by
+`local_file` is not there yet. Adding `depends_on` on whatever writes it delays
+the read to apply; see the
+[provider page](../index.md#policies-generated-by-terraform).
+
 ### Sources that are not local paths
 
 Sentinel resolves a source over the network when it carries a forced protocol
