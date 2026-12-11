@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -164,11 +166,27 @@ func (r *Runner) Test(ctx context.Context, dir string) (*Report, error) {
 		}
 	}
 
+	// Every run works on its own copy of the policy directory. Sentinel keeps
+	// state under .sentinel in the directory it runs in: each run reads the
+	// manifests there when it starts and rewrites them for every test case, so
+	// two runs side by side in one directory break each other, one of them
+	// stopping with a "Fatal:" error. Terraform evaluates function calls in
+	// parallel, so calls over the same policies would otherwise race.
+	workDir, err := os.MkdirTemp("", "terraform-provider-sentinel-")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create a working directory for %q: %w", dir, err)
+	}
+	defer os.RemoveAll(workDir)
+
+	if err := copyDir(dir, workDir); err != nil {
+		return nil, fmt.Errorf("failed to copy the policy directory %q: %w", dir, err)
+	}
+
 	var stdout, stderr bytes.Buffer
 	// Sentinel resolves policy sources, modules and test cases relative to the
-	// configuration file, so the CLI has to run in the policy directory.
+	// directory it runs in, so the CLI runs at the root of the copy.
 	cmd := exec.CommandContext(ctx, binary, "test", "-json")
-	cmd.Dir = dir
+	cmd.Dir = workDir
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
@@ -238,6 +256,77 @@ func excerpt(output string) string {
 		return output[:maxExcerpt] + "\n[output truncated]"
 	}
 	return output
+}
+
+// StateDirName is the directory Sentinel keeps its state in, inside the
+// directory it runs in.
+const StateDirName = ".sentinel"
+
+// copyDir copies the tree under src into dst, which must exist. It leaves out
+// the Sentinel state directory at the root of src, which a run started by hand
+// may be rewriting, and which every run recreates anyway. A symbolic link is
+// recreated pointing at what it resolves to, so that a link relative to src
+// still works from the copy.
+func copyDir(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		if rel == StateDirName && entry.IsDir() {
+			return filepath.SkipDir
+		}
+
+		target := filepath.Join(dst, rel)
+		switch {
+		case entry.IsDir():
+			return os.Mkdir(target, 0o755)
+		case entry.Type()&fs.ModeSymlink != 0:
+			link, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				// A dangling link stays dangling, as it was in src.
+				if link, err = os.Readlink(path); err != nil {
+					return err
+				}
+			}
+			return os.Symlink(link, target)
+		case entry.Type().IsRegular():
+			return copyFile(path, target)
+		default:
+			// Sockets, pipes and devices have no place in a policy set.
+			return nil
+		}
+	})
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 func checkConfigDir(dir string) error {

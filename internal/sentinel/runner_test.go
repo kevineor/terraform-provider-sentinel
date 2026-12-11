@@ -53,14 +53,21 @@ func TestRunnerTestPassing(t *testing.T) {
 		t.Errorf("Counts() = (%d, %d, %d), want (2, 2, 0)", total, passedCount, failed)
 	}
 
-	// The runner must ask for the JSON report and run inside the policy
-	// directory, since Sentinel resolves everything relative to sentinel.hcl.
+	// The runner must ask for the JSON report, and run in a copy of the policy
+	// directory: Sentinel resolves everything relative to the directory it runs
+	// in, and keeps state there that concurrent runs would share.
 	args, cwd := cli.Invocation(t)
 	if args != "test -json" {
 		t.Errorf("args = %q, want %q", args, "test -json")
 	}
-	if want := sentineltest.ResolveDir(t, dir); cwd != want {
-		t.Errorf("working directory = %q, want %q", cwd, want)
+	if cwd == sentineltest.ResolveDir(t, dir) {
+		t.Errorf("the CLI ran in the policy directory itself, want a copy")
+	}
+	if got, want := cli.ConfigSeen(t), `policy "a" {`; got != want {
+		t.Errorf("sentinel.hcl in the working directory starts with %q, want %q", got, want)
+	}
+	if _, err := os.Stat(cwd); !os.IsNotExist(err) {
+		t.Errorf("the copy %q is still there after the run (stat: %v)", cwd, err)
 	}
 }
 
@@ -453,5 +460,52 @@ func TestRunnerTestInterrupted(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "interrupted") {
 		t.Errorf("error %q does not say the run was interrupted", err)
+	}
+}
+
+func TestCopyDir(t *testing.T) {
+	src := t.TempDir()
+	outside := t.TempDir()
+	sentineltest.WriteFile(t, filepath.Join(src, ConfigFileName), "config")
+	if err := os.MkdirAll(filepath.Join(src, "test", "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sentineltest.WriteFile(t, filepath.Join(src, "test", "a", "pass.hcl"), "case")
+	sentineltest.WriteFile(t, filepath.Join(outside, "shared.sentinel"), "shared")
+	if err := os.Symlink(filepath.Join(outside, "shared.sentinel"), filepath.Join(src, "shared.sentinel")); err != nil {
+		t.Fatal(err)
+	}
+	// A relative link must still resolve from the copy.
+	if err := os.Symlink(filepath.Join("test", "a", "pass.hcl"), filepath.Join(src, "relative.hcl")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(src, StateDirName, "test-modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sentineltest.WriteFile(t, filepath.Join(src, StateDirName, "test-modules", "manifest.json"), "{")
+
+	dst := t.TempDir()
+	if err := copyDir(src, dst); err != nil {
+		t.Fatalf("copyDir: %s", err)
+	}
+
+	for path, want := range map[string]string{
+		ConfigFileName:                         "config",
+		filepath.Join("test", "a", "pass.hcl"): "case",
+		"shared.sentinel":                      "shared",
+		"relative.hcl":                         "case",
+	} {
+		got, err := os.ReadFile(filepath.Join(dst, path))
+		if err != nil {
+			t.Errorf("reading %s from the copy: %s", path, err)
+			continue
+		}
+		if string(got) != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(dst, StateDirName)); !os.IsNotExist(err) {
+		t.Errorf("%s was copied (stat: %v), want it left out", StateDirName, err)
 	}
 }

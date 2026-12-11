@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"slices"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -99,7 +98,8 @@ func (f *TestReportFunction) Run(ctx context.Context, req function.RunRequest, r
 		return
 	}
 
-	report, err := runs.Test(ctx, dir)
+	runner := &sentinel.Runner{}
+	report, err := runner.Test(ctx, dir)
 	if err != nil {
 		resp.Error = function.ConcatFuncErrors(resp.Error, function.NewFuncError(err.Error()))
 		return
@@ -126,11 +126,9 @@ func (f *TestReportFunction) Run(ctx context.Context, req function.RunRequest, r
 func reportValue(ctx context.Context, report *sentinel.Report) (types.Object, diag.Diagnostics) {
 	total, passed, failed := report.Counts()
 
-	// The report is shared between calls, so it must not be modified here.
-	failureList := slices.Clone(report.Failures)
 	decoded := report.Decoded
 
-	failures, diags := stringList(ctx, failureList)
+	failures, diags := stringList(ctx, report.Failures)
 	if diags.HasError() {
 		return types.ObjectNull(reportAttrTypes), diags
 	}

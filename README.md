@@ -107,7 +107,6 @@ internal/provider/             the Terraform provider
   policy_set_data_source.go    data "sentinel_policy_set"
   test_function.go             provider::sentinel::test
   test_report_function.go      provider::sentinel::test_report
-  run_cache.go                 one Sentinel run per directory, shared by both
 internal/sentineltest/         fake Sentinel CLI used by the tests
 docs/                          registry documentation
 examples/
@@ -201,15 +200,15 @@ Terraform also holds the calls of a single run to each other: two calls with the
 same arguments must return the same result, or the run fails with *function
 returned an inconsistent result*. A configuration easily calls a function dozens
 of times, from the preconditions of every instance of a resource for instance, so
-running the CLI for each call started many Sentinel processes side by side in
-the same directory. Those break each other: each run reads the manifests under
-`.sentinel/test-modules` and `.sentinel/test-statics` when it starts and rewrites
-them for every test case, so a run starting during another's rewrite reads a
-truncated file and stops with `Fatal: unexpected end of JSON input` or similar. Both functions therefore share one `sentinel test` per policy directory and
-binary for the life of the provider process. Terraform evaluates every function
-call of a plan, or of an apply, through one provider instance, so a run sees a
-single result, while the apply still runs the CLI again and catches policies that
-changed after the plan.
+Terraform runs many Sentinel processes side by side over the same directory.
+Sentinel keeps state under `.sentinel` in the directory it runs in: each run reads
+the manifests under `.sentinel/test-modules` and `.sentinel/test-statics` when it
+starts and rewrites them for every test case, so runs sharing a directory break
+each other, one of them stopping with `Fatal: unexpected end of JSON input` or
+similar. The runner therefore copies the policy directory into a temporary
+directory for every run, leaving `.sentinel` out, runs the CLI there and removes
+the copy afterwards. Runs share nothing, and the policy directory is never
+written to.
 
 `sentinel.hcl` may hold `mock`, `global`, `param`, `test` and `sentinel` blocks,
 which configure a CLI run rather than the policy set. The parser ignores those

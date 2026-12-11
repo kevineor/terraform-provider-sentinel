@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/hashicorp/terraform-plugin-framework/function"
+	"github.com/kevineor/terraform-provider-sentinel/internal/sentinel"
 )
 
 var _ function.Function = &TestFunction{}
@@ -47,7 +48,8 @@ func (f *TestFunction) Run(ctx context.Context, req function.RunRequest, resp *f
 		return
 	}
 
-	report, err := runs.Test(ctx, dir)
+	runner := &sentinel.Runner{}
+	report, err := runner.Test(ctx, dir)
 	if err != nil {
 		resp.Error = function.ConcatFuncErrors(resp.Error, function.NewFuncError(err.Error()))
 		return

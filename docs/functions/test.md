@@ -20,6 +20,11 @@ printed.
 The CLI is looked up in `PATH` as `sentinel`, unless the `SENTINEL_BINARY`
 environment variable points somewhere else.
 
+Every run works on a temporary copy of the directory, so concurrent calls never
+share Sentinel's `.sentinel` state, and nothing is written to the directory
+itself. A test that refers to a file outside the directory, through `../`, will
+not find it in the copy.
+
 ## Example Usage
 
 ```terraform
@@ -65,11 +70,8 @@ provider::sentinel::test(data.sentinel_policy_set.this.dir)
 
 ### One run per plan
 
-The CLI runs once per policy directory for the whole plan, and once more for the
-apply, however many times the function is called. `test` and
-[`test_report`](test_report.md) share that run, so they always agree. Calling the
-function from a `locals` block still keeps the configuration readable when
-several resources gate on the same result:
+The function runs the CLI on every evaluation. When several resources gate on the
+same result, call it once from a `locals` block and reference that:
 
 ```terraform
 locals {

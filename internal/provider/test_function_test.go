@@ -87,13 +87,17 @@ func TestTestFunctionRun(t *testing.T) {
 				t.Errorf("result = %t, want %t", got.ValueBool(), test.want)
 			}
 
-			// The function must run the CLI in the directory it was given.
+			// The function must run the CLI on a copy of the directory it was
+			// given.
 			args, cwd := cli.Invocation(t)
 			if args != "test -json" {
 				t.Errorf("args = %q, want %q", args, "test -json")
 			}
-			if want := sentineltest.ResolveDir(t, dir); cwd != want {
-				t.Errorf("working directory = %q, want %q", cwd, want)
+			if cwd == sentineltest.ResolveDir(t, dir) {
+				t.Errorf("the CLI ran in the policy directory itself, want a copy")
+			}
+			if got, want := cli.ConfigSeen(t), `policy "a" {`; got != want {
+				t.Errorf("sentinel.hcl in the working directory starts with %q, want %q", got, want)
 			}
 		})
 	}

@@ -250,9 +250,8 @@ func TestTestReportFunctionRunUnparseableOutput(t *testing.T) {
 }
 
 // TestTestReportFunctionRunFatal covers a CLI that stopped before running the
-// tests. Returning that as a failing result made the plan inconsistent as soon
-// as another call over the same policies succeeded, so it is an error, which
-// Terraform does not compare, and which can carry the CLI output.
+// tests. That is no verdict on the policies, so it is an error, which can carry
+// the CLI output since Terraform does not compare errors between calls.
 func TestTestReportFunctionRunFatal(t *testing.T) {
 	dir := sentineltest.PolicyDir(t)
 	cli := sentineltest.NewCLI(t, "Fatal: invalid character '\"' after top-level value\n", "", 1)
@@ -278,20 +277,9 @@ func TestTestReportFunctionIsReproducible(t *testing.T) {
 	cli := sentineltest.NewCLI(t, sentineltest.FailingReport, "", 1)
 	t.Setenv(sentinel.BinaryEnvVar, cli.Binary)
 
-	// Calls in one provider process share a single Sentinel run. Start the
-	// second call from an empty cache, as an apply does, so that it converts a
-	// new run rather than reusing the first one.
-	saved := runs
-	t.Cleanup(func() { runs = saved })
-
-	runs = newRunCache()
 	first := runTestReport(t, dir)
-	runs = newRunCache()
 	second := runTestReport(t, dir)
 
-	if got := cli.Invocations(t); got != 2 {
-		t.Fatalf("the CLI ran %d times, want 2", got)
-	}
 	if diff := cmp.Diff(first, second); diff != "" {
 		t.Errorf("the function returned a different result on a second call (-first +second):\n%s", diff)
 	}

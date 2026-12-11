@@ -3,13 +3,13 @@
 BUG FIXES:
 
 - `provider::sentinel::test` and `provider::sentinel::test_report` now run
-  `sentinel test` once per policy directory for the whole plan, or apply, and
-  share the result between every call. Each call used to run the CLI on its own,
-  so a plan started many Sentinel processes side by side in the same directory.
-  When the tests use modules or static imports, those race on the manifests
-  under `.sentinel`, and a run that read one mid-rewrite stopped with a
-  `Fatal:` error, which failed the plan with *function returned an inconsistent
-  result*.
+  `sentinel test` on a temporary copy of the policy directory. Terraform runs
+  calls in parallel, and Sentinel processes sharing a directory race on the
+  manifests under `.sentinel` when the tests use modules or static imports: a
+  run that read one mid-rewrite stopped with a `Fatal:` error, which failed the
+  plan with *function returned an inconsistent result*. The policy directory is
+  no longer written to; a test referring to a file outside it, through `../`,
+  no longer finds it.
 - A CLI that exits non zero without a JSON report now returns an error carrying
   its output, instead of a failing result. It did not run the tests, so it is no
   verdict on the policies.
