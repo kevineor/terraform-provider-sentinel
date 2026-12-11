@@ -195,18 +195,49 @@ func (r *Runner) Test(ctx context.Context, dir string) (*Report, error) {
 		return nil, fmt.Errorf("failed to run %q test in %q: %w", binary, dir, runErr)
 	}
 
-	// The JSON report only adds detail. Sentinel documents its shape as subject
-	// to change, so a decode failure must not turn a usable exit code into an
-	// error.
-	if err := report.decode(stdout.Bytes()); err == nil {
+	decodeErr := report.decode(stdout.Bytes())
+	if decodeErr == nil {
 		report.Decoded = true
 		report.collectFailures()
 		if len(report.Failures) > 0 {
 			report.Passed = false
 		}
+		return report, nil
 	}
 
+	// A non zero exit with a report means the tests ran and some failed, which
+	// is a result. Without one, the CLI stopped before running them, typically
+	// with a "Fatal:" line: that is not a verdict on the policies, so it must
+	// not pass for one. It also cannot be returned as a result, since another
+	// run over the same policies may well succeed and Terraform requires every
+	// call with the same arguments to return the same result.
+	if report.ExitCode != 0 {
+		return nil, fmt.Errorf(
+			"%q test exited %d in %q without a JSON report, so the tests did not run: %s",
+			binary, report.ExitCode, dir, excerpt(report.Output),
+		)
+	}
+
+	// A zero exit without a readable report still says every test passed.
+	// Sentinel documents the report's shape as subject to change, so a decode
+	// failure alone must not turn that verdict into an error.
 	return report, nil
+}
+
+// maxExcerpt bounds how much CLI output an error message carries.
+const maxExcerpt = 4000
+
+// excerpt returns the CLI output for an error message, cut to maxExcerpt bytes.
+// An error can carry it, unlike a result: Terraform does not compare errors
+// between calls.
+func excerpt(output string) string {
+	if output == "" {
+		return "the CLI printed nothing"
+	}
+	if len(output) > maxExcerpt {
+		return output[:maxExcerpt] + "\n[output truncated]"
+	}
+	return output
 }
 
 func checkConfigDir(dir string) error {

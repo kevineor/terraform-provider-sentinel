@@ -21,10 +21,12 @@ var runs = newRunCache()
 // the same arguments returns something else. A configuration can call the same
 // function many times in one run: from several modules, from the preconditions
 // of every instance of a resource, or from test and test_report alike. Running
-// the CLI for each call made the run only as reliable as the least reliable of
-// those invocations: one that failed transiently, for instance because it ran
-// at the same time as another in the same directory and both write to its
-// .sentinel folder, came back with a different result and broke the run.
+// the CLI for each call started Sentinel side by side in the same directory,
+// and concurrent runs there break each other: every run reads the manifests
+// under .sentinel/test-modules and .sentinel/test-statics when it starts and
+// rewrites them for every test case, so a run that starts during another's
+// rewrite reads a truncated file and stops with a "Fatal:" error. One call then
+// saw a report and another saw a failure, and the run was inconsistent.
 //
 // Caching per process is the right scope. Terraform evaluates every function
 // call of a plan, or of an apply, through a single provider instance, so all of
@@ -67,10 +69,7 @@ func (c *runCache) Test(ctx context.Context, dir string) (*sentinel.Report, erro
 		return (&sentinel.Runner{}).Test(ctx, dir)
 	}
 
-	key := runKey{binary: binary, dir: dir}
-	if abs, err := filepath.Abs(dir); err == nil {
-		key.dir = abs
-	}
+	key := runKey{binary: binary, dir: canonicalDir(dir)}
 
 	c.mu.Lock()
 	entry, ok := c.entries[key]
@@ -104,4 +103,19 @@ func (c *runCache) Test(ctx context.Context, dir string) (*sentinel.Report, erro
 	close(entry.done)
 
 	return entry.report, entry.err
+}
+
+// canonicalDir names dir the same way however it is spelled, relative or
+// absolute, through a symbolic link or not, so that every path to one policy
+// directory shares one run. Two runs side by side in the same directory race on
+// the manifests Sentinel rewrites under .sentinel.
+func canonicalDir(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return dir
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
+	}
+	return abs
 }

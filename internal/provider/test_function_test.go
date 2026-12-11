@@ -63,10 +63,9 @@ func TestTestFunctionRun(t *testing.T) {
 		exitCode int
 		want     bool
 	}{
-		"passing tests":            {report: sentineltest.PassingReport, exitCode: 0, want: true},
-		"failing tests":            {report: sentineltest.FailingReport, exitCode: 1, want: false},
-		"unparseable output":       {report: "PASS - a.sentinel\n", exitCode: 0, want: true},
-		"unparseable output, fail": {report: "FAIL - a.sentinel\n", exitCode: 1, want: false},
+		"passing tests":      {report: sentineltest.PassingReport, exitCode: 0, want: true},
+		"failing tests":      {report: sentineltest.FailingReport, exitCode: 1, want: false},
+		"unparseable output": {report: "PASS - a.sentinel\n", exitCode: 0, want: true},
 	}
 
 	for name, test := range tests {
@@ -143,6 +142,20 @@ func TestTestFunctionRunErrors(t *testing.T) {
 		}
 		if !strings.Contains(funcErr.Text, "is not a directory") {
 			t.Errorf("error = %q", funcErr.Text)
+		}
+	})
+
+	t.Run("CLI stopped without a report", func(t *testing.T) {
+		dir := sentineltest.PolicyDir(t)
+		cli := sentineltest.NewCLI(t, "Fatal: unexpected end of JSON input\n", "", 1)
+		t.Setenv(sentinel.BinaryEnvVar, cli.Binary)
+
+		_, funcErr := runFunction(t, NewTestFunction(), dir, types.BoolUnknown())
+		if funcErr == nil {
+			t.Fatal("Run succeeded, want an error")
+		}
+		if !strings.Contains(funcErr.Text, "Fatal: unexpected end of JSON input") {
+			t.Errorf("error = %q, want it to carry the CLI output", funcErr.Text)
 		}
 	})
 }

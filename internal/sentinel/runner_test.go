@@ -228,49 +228,95 @@ func TestRunnerTestFailsClosed(t *testing.T) {
 }
 
 func TestRunnerTestUnparseableOutput(t *testing.T) {
-	// An unusable JSON report degrades to the exit code plus the raw output,
-	// rather than failing the run outright. The text here is what the CLI prints
-	// without -json.
+	// A zero exit without a usable JSON report still means every test passed,
+	// so it degrades to the exit code plus the raw output rather than failing
+	// the run outright. The text here is what the CLI prints without -json.
+	dir := sentineltest.PolicyDir(t)
+	cli := sentineltest.NewCLI(
+		t,
+		"PASS - policy.sentinel\n  PASS - test/policy/good.hcl\n",
+		"a warning\n",
+		0,
+	)
+
+	runner := &Runner{Binary: cli.Binary}
+	report, err := runner.Test(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("Test: %s", err)
+	}
+
+	if !report.Passed {
+		t.Errorf("Passed = false, want true")
+	}
+	if report.Decoded {
+		t.Errorf("Decoded = true, want false")
+	}
+	if len(report.Policies) != 0 {
+		t.Errorf("Policies = %v, want none", report.Policies)
+	}
+	// Both streams are kept, since neither is a JSON report.
+	for _, want := range []string{"PASS - policy.sentinel", "a warning"} {
+		if !strings.Contains(report.Output, want) {
+			t.Errorf("Output = %q, want it to contain %q", report.Output, want)
+		}
+	}
+}
+
+func TestRunnerTestFatalWithoutReport(t *testing.T) {
+	// A non zero exit without a JSON report means the CLI stopped before
+	// running the tests, as it does when two runs race on the manifests in
+	// .sentinel. That is not a verdict on the policies, so it is an error, and
+	// the error carries what the CLI printed.
 	tests := map[string]struct {
-		exitCode   int
-		wantPassed bool
+		stdout, stderr string
+		wantInErr      []string
 	}{
-		"exit zero":     {exitCode: 0, wantPassed: true},
-		"exit non zero": {exitCode: 3, wantPassed: false},
+		"fatal on stdout": {
+			stdout:    "Fatal: unexpected end of JSON input\n",
+			wantInErr: []string{"exited 1", "without a JSON report", "Fatal: unexpected end of JSON input"},
+		},
+		"message on stderr": {
+			stderr:    "something went wrong\n",
+			wantInErr: []string{"exited 1", "something went wrong"},
+		},
+		"no output": {
+			wantInErr: []string{"exited 1", "printed nothing"},
+		},
 	}
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			dir := sentineltest.PolicyDir(t)
-			cli := sentineltest.NewCLI(
-				t,
-				"PASS - policy.sentinel\n  PASS - test/policy/good.hcl\n",
-				"a warning\n",
-				test.exitCode,
-			)
+			cli := sentineltest.NewCLI(t, test.stdout, test.stderr, 1)
 
 			runner := &Runner{Binary: cli.Binary}
 			report, err := runner.Test(context.Background(), dir)
-			if err != nil {
-				t.Fatalf("Test: %s", err)
+			if err == nil {
+				t.Fatalf("Test returned a report (%+v), want an error", report)
 			}
-
-			if report.Passed != test.wantPassed {
-				t.Errorf("Passed = %t, want %t", report.Passed, test.wantPassed)
-			}
-			if report.ExitCode != test.exitCode {
-				t.Errorf("ExitCode = %d, want %d", report.ExitCode, test.exitCode)
-			}
-			if len(report.Policies) != 0 {
-				t.Errorf("Policies = %v, want none", report.Policies)
-			}
-			// Both streams are kept, since neither is a JSON report.
-			for _, want := range []string{"PASS - policy.sentinel", "a warning"} {
-				if !strings.Contains(report.Output, want) {
-					t.Errorf("Output = %q, want it to contain %q", report.Output, want)
+			for _, want := range test.wantInErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not contain %q", err, want)
 				}
 			}
 		})
+	}
+}
+
+func TestRunnerTestFatalOutputIsTruncated(t *testing.T) {
+	dir := sentineltest.PolicyDir(t)
+	cli := sentineltest.NewCLI(t, strings.Repeat("x", 3*maxExcerpt), "", 1)
+
+	runner := &Runner{Binary: cli.Binary}
+	_, err := runner.Test(context.Background(), dir)
+	if err == nil {
+		t.Fatal("Test succeeded, want an error")
+	}
+	if len(err.Error()) > 2*maxExcerpt {
+		t.Errorf("error is %d bytes long, want the output cut to about %d", len(err.Error()), maxExcerpt)
+	}
+	if !strings.Contains(err.Error(), "[output truncated]") {
+		t.Errorf("error does not say the output was truncated")
 	}
 }
 

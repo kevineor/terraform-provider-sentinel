@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -124,5 +125,30 @@ func TestRunCacheKeysOnTheBinary(t *testing.T) {
 
 	if !first.Passed || second.Passed {
 		t.Errorf("Passed = %t then %t, want true then false", first.Passed, second.Passed)
+	}
+}
+
+// TestRunCacheSharesARunAcrossSymlinks checks that a directory reached through a
+// symbolic link shares the run of its target, since two Sentinel runs in one
+// directory break each other.
+func TestRunCacheSharesARunAcrossSymlinks(t *testing.T) {
+	dir := sentineltest.PolicyDir(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skipf("cannot create a symbolic link: %s", err)
+	}
+
+	cli := sentineltest.NewCLI(t, sentineltest.PassingReport, "", 0)
+	t.Setenv(sentinel.BinaryEnvVar, cli.Binary)
+
+	cache := newRunCache()
+	for _, path := range []string{dir, link} {
+		if _, err := cache.Test(context.Background(), path); err != nil {
+			t.Fatalf("Test(%q): %s", path, err)
+		}
+	}
+
+	if got := cli.Invocations(t); got != 1 {
+		t.Errorf("the CLI ran %d times, want 1", got)
 	}
 }

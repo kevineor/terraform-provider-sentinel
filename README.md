@@ -179,8 +179,10 @@ sentinel version && go test ./internal/sentinel/ -run TestIntegration -v
 
 `sentinel test -json` is the source of the detailed report. Sentinel documents that
 format as subject to change, so the runner treats it as best effort: the exit code
-decides whether the gate passes, and a report that cannot be decoded degrades to
-the raw CLI output rather than failing the run.
+decides whether the gate passes, and a passing run whose report cannot be decoded
+degrades to the exit code rather than failing the run. A non zero exit without a
+report is different: the CLI stopped before running the tests, so the functions
+return an error carrying its output.
 
 `passed` requires both a zero exit code and a report with no failure in it. That
 fails closed, which is the behaviour a policy gate wants.
@@ -199,8 +201,11 @@ Terraform also holds the calls of a single run to each other: two calls with the
 same arguments must return the same result, or the run fails with *function
 returned an inconsistent result*. A configuration easily calls a function dozens
 of times, from the preconditions of every instance of a resource for instance, so
-running the CLI for each call let one transient failure out of many break the
-run. Both functions therefore share one `sentinel test` per policy directory and
+running the CLI for each call started many Sentinel processes side by side in
+the same directory. Those break each other: each run reads the manifests under
+`.sentinel/test-modules` and `.sentinel/test-statics` when it starts and rewrites
+them for every test case, so a run starting during another's rewrite reads a
+truncated file and stops with `Fatal: unexpected end of JSON input` or similar. Both functions therefore share one `sentinel test` per policy directory and
 binary for the life of the provider process. Terraform evaluates every function
 call of a plan, or of an apply, through one provider instance, so a run sees a
 single result, while the apply still runs the CLI again and catches policies that
