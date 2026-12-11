@@ -63,8 +63,11 @@ provider::sentinel::test(data.sentinel_policy_set.this.dir)
 
 ### One run per plan
 
-The function runs the CLI on every evaluation. When several resources gate on the
-same result, call it once from a `locals` block and reference that:
+The CLI runs once per policy directory for the whole plan, and once more for the
+apply, however many times the function is called. `test` and
+[`test_report`](test_report.md) share that run, so they always agree. Calling the
+function from a `locals` block still keeps the configuration readable when
+several resources gate on the same result:
 
 ```terraform
 locals {

@@ -17,8 +17,9 @@ failed. `passed` carries the same value `test` returns.
 
 ```terraform
 # Same gate as provider::sentinel::test, but the error message says what broke.
-# Calling the function from a local keeps it to a single Sentinel run per plan,
-# even when several resources check the same result.
+# The provider runs Sentinel once per directory for the plan, however often the
+# function is called; the local keeps the call in one place when several
+# resources check the same result.
 locals {
   tests = provider::sentinel::test_report("${path.module}/policies")
 }
@@ -99,6 +100,13 @@ The raw output goes to the provider log instead:
 ```shell
 TF_LOG=debug terraform plan
 ```
+
+Terraform also requires every call with the same arguments to return the same
+result within a run. So the CLI runs once per policy directory for the whole plan,
+and once more for the apply, and every call, including those of
+[`test`](test.md), gets that run's result. Calling the function from many places,
+or from the precondition of every instance of a resource, cannot make the run
+inconsistent, and never starts several Sentinel processes in the same directory.
 
 The same constraint applies to the policies themselves. Editing them between a
 saved plan and its apply changes the result and fails the apply, which is the

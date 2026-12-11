@@ -174,6 +174,13 @@ func (r *Runner) Test(ctx context.Context, dir string) (*Report, error) {
 
 	runErr := cmd.Run()
 
+	// A CLI killed because the context ended did not report on the policies.
+	// Returning its exit status as a result would pass off an interrupted run
+	// as a failing one.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, fmt.Errorf("running %q test in %q was interrupted: %w", binary, dir, ctxErr)
+	}
+
 	report := &Report{
 		Output: combineOutput(stdout.String(), stderr.String()),
 	}

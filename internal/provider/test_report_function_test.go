@@ -268,9 +268,20 @@ func TestTestReportFunctionIsReproducible(t *testing.T) {
 	cli := sentineltest.NewCLI(t, sentineltest.FailingReport, "", 1)
 	t.Setenv(sentinel.BinaryEnvVar, cli.Binary)
 
+	// Calls in one provider process share a single Sentinel run. Start the
+	// second call from an empty cache, as an apply does, so that it converts a
+	// new run rather than reusing the first one.
+	saved := runs
+	t.Cleanup(func() { runs = saved })
+
+	runs = newRunCache()
 	first := runTestReport(t, dir)
+	runs = newRunCache()
 	second := runTestReport(t, dir)
 
+	if got := cli.Invocations(t); got != 2 {
+		t.Fatalf("the CLI ran %d times, want 2", got)
+	}
 	if diff := cmp.Diff(first, second); diff != "" {
 		t.Errorf("the function returned a different result on a second call (-first +second):\n%s", diff)
 	}

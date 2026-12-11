@@ -157,7 +157,7 @@ func NewCLI(t *testing.T, stdout, stderr string, exitCode int) *CLI {
 {
   echo "args: $*"
   echo "pwd: $(pwd -P)"
-} > %[1]q
+} >> %[1]q
 cat %[2]q
 cat %[3]q >&2
 exit %[4]d
@@ -171,8 +171,22 @@ exit %[4]d
 	return cli
 }
 
-// Invocation returns the arguments and working directory the fake CLI saw. It
-// fails the test when the CLI was never invoked.
+// Invocations returns how many times the fake CLI ran.
+func (c *CLI) Invocations(t *testing.T) int {
+	t.Helper()
+
+	raw, err := os.ReadFile(c.logs)
+	if os.IsNotExist(err) {
+		return 0
+	}
+	if err != nil {
+		t.Fatalf("reading the fake CLI log: %s", err)
+	}
+	return strings.Count(string(raw), "args: ")
+}
+
+// Invocation returns the arguments and working directory the fake CLI saw on its
+// last run. It fails the test when the CLI was never invoked.
 func (c *CLI) Invocation(t *testing.T) (args, dir string) {
 	t.Helper()
 

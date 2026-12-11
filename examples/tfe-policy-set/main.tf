@@ -34,8 +34,9 @@ data "sentinel_policy_set" "this" {
   path = local.policy_dir
 }
 
-# Run the tests once and reuse the result. Putting the call in a local rather
-# than in each precondition keeps it to a single Sentinel run per plan.
+# Run the tests once and reuse the result. The provider already runs Sentinel
+# once per directory however often the function is called; the local keeps the
+# call in one place.
 locals {
   tests = provider::sentinel::test_report(local.policy_dir)
 }

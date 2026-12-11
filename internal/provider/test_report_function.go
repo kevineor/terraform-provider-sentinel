@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -97,8 +98,7 @@ func (f *TestReportFunction) Run(ctx context.Context, req function.RunRequest, r
 		return
 	}
 
-	runner := &sentinel.Runner{}
-	report, err := runner.Test(ctx, dir)
+	report, err := runs.Test(ctx, dir)
 	if err != nil {
 		resp.Error = function.ConcatFuncErrors(resp.Error, function.NewFuncError(err.Error()))
 		return
@@ -129,7 +129,8 @@ func reportValue(ctx context.Context, dir string, report *sentinel.Report) (type
 	// nothing to act on, since the raw output cannot be returned. Point at where
 	// to look instead, in terms that do not change between plan and apply.
 	decoded := report.Decoded
-	failureList := report.Failures
+	// The report is shared between calls, so it must not be appended to.
+	failureList := slices.Clone(report.Failures)
 	if !decoded && !report.Passed {
 		failureList = append(failureList, fmt.Sprintf(
 			"the Sentinel CLI exited %d in %q without a readable JSON report; "+

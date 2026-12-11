@@ -4,8 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/kevineor/terraform-provider-sentinel/internal/sentineltest"
@@ -379,4 +381,31 @@ func TestResolveBinary(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRunnerTestInterrupted(t *testing.T) {
+	// A CLI killed because the context ended has not reported on the policies,
+	// so the run must come back as an error rather than as a failing report.
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake CLI is a shell script")
+	}
+
+	dir := sentineltest.PolicyDir(t)
+	binary := filepath.Join(t.TempDir(), "sentinel")
+	sentineltest.WriteFile(t, binary, "#!/bin/sh\nexec sleep 10\n")
+	if err := os.Chmod(binary, 0o755); err != nil {
+		t.Fatalf("chmod: %s", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	runner := &Runner{Binary: binary}
+	report, err := runner.Test(ctx, dir)
+	if err == nil {
+		t.Fatalf("Test returned a report (%+v), want an error", report)
+	}
+	if !strings.Contains(err.Error(), "interrupted") {
+		t.Errorf("error %q does not say the run was interrupted", err)
+	}
 }

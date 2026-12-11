@@ -1,6 +1,7 @@
 # Same gate as provider::sentinel::test, but the error message says what broke.
-# Calling the function from a local keeps it to a single Sentinel run per plan,
-# even when several resources check the same result.
+# The provider runs Sentinel once per directory for the plan, however often the
+# function is called; the local keeps the call in one place when several
+# resources check the same result.
 locals {
   tests = provider::sentinel::test_report("${path.module}/policies")
 }

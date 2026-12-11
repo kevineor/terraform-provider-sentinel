@@ -107,6 +107,7 @@ internal/provider/             the Terraform provider
   policy_set_data_source.go    data "sentinel_policy_set"
   test_function.go             provider::sentinel::test
   test_report_function.go      provider::sentinel::test_report
+  run_cache.go                 one Sentinel run per directory, shared by both
 internal/sentineltest/         fake Sentinel CLI used by the tests
 docs/                          registry documentation
 examples/
@@ -193,6 +194,17 @@ if it returns anything different from what it returned at plan time. So
 `test_report` returns neither the run time nor the raw CLI output, which both
 embed timings; the raw output goes to the provider log, visible with
 `TF_LOG=debug`.
+
+Terraform also holds the calls of a single run to each other: two calls with the
+same arguments must return the same result, or the run fails with *function
+returned an inconsistent result*. A configuration easily calls a function dozens
+of times, from the preconditions of every instance of a resource for instance, so
+running the CLI for each call let one transient failure out of many break the
+run. Both functions therefore share one `sentinel test` per policy directory and
+binary for the life of the provider process. Terraform evaluates every function
+call of a plan, or of an apply, through one provider instance, so a run sees a
+single result, while the apply still runs the CLI again and catches policies that
+changed after the plan.
 
 `sentinel.hcl` may hold `mock`, `global`, `param`, `test` and `sentinel` blocks,
 which configure a CLI run rather than the policy set. The parser ignores those
